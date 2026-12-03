@@ -23,6 +23,7 @@ mvn -q package
 java -jar target/jar-dep-check-0.1.0.jar <project-root>
 java -jar target/jar-dep-check-0.1.0.jar <project-root> --format tsv-jar
 java -jar target/jar-dep-check-0.1.0.jar <project-root> --format tsv-file --max-files 5
+java -jar target/jar-dep-check-0.1.0.jar <project-root> --jar lib/acme.jar --format tsv-jar
 ```
 
 ### Options
@@ -33,6 +34,7 @@ java -jar target/jar-dep-check-0.1.0.jar <project-root> --format tsv-file --max-
 | `--src <dir>` | import 検索のルート（省略時は project root） |
 | `--format text\|json\|tsv-file\|tsv-jar` | 出力形式（デフォルト: `text`） |
 | `--max-files N` | JAR あたりのヒットファイル上限。`0`=全件（デフォルト） |
+| `--jar <path>` | 調査対象 JAR を指定（繰り返し可）。ファイル名のみ（例: `acme.jar`）なら同名をすべて対象。ディレクトリ付きパスはカレントディレクトリ基準 |
 
 ### Sample project
 
