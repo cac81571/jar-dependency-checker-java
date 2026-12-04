@@ -152,6 +152,13 @@ public final class Cli implements Callable<Integer> {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && "gav".equals(args[0])) {
+            String[] rest = new String[args.length - 1];
+            System.arraycopy(args, 1, rest, 0, rest.length);
+            int code = new CommandLine(new GavCli()).execute(rest);
+            System.exit(code);
+            return;
+        }
         int code = new CommandLine(new Cli()).execute(args);
         System.exit(code);
     }
