@@ -6,6 +6,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -35,20 +36,23 @@ public final class ImportIndex {
         return hits;
     }
 
-    public record MatchResult(List<String> matchedPackages, List<String> files) {
+    public record MatchResult(List<String> matchedClasses, List<String> files) {
     }
 
-    public MatchResult hitsForJarPackages(Set<String> jarPackages, Integer limit) {
-        Set<String> matchedPackages = new LinkedHashSet<>();
+    public MatchResult hitsForJarClasses(Set<String> jarClasses, Integer limit) {
+        Set<String> jarPackages = jarClasses.stream()
+                .map(PackageExtractor::packageOfClass)
+                .collect(Collectors.toCollection(HashSet::new));
+        Set<String> matched = new LinkedHashSet<>();
         List<String> files = new ArrayList<>();
         Set<String> seenFiles = new LinkedHashSet<>();
 
         for (ImportHit hit : hits) {
-            String jarPkg = matchingJarPackage(hit.packageName(), jarPackages);
-            if (jarPkg == null) {
+            String keyMatch = matchingJarClass(hit.imported(), jarClasses, jarPackages);
+            if (keyMatch == null) {
                 continue;
             }
-            matchedPackages.add(jarPkg);
+            matched.add(keyMatch);
             String key = hit.file().toString();
             if (seenFiles.contains(key)) {
                 continue;
@@ -60,7 +64,7 @@ public final class ImportIndex {
             files.add(key);
         }
 
-        List<String> sorted = matchedPackages.stream().sorted().collect(Collectors.toList());
+        List<String> sorted = matched.stream().sorted().collect(Collectors.toList());
         return new MatchResult(sorted, files);
     }
 
@@ -255,16 +259,38 @@ public final class ImportIndex {
         return imported.substring(0, dot);
     }
 
-    static String matchingJarPackage(String importPackage, Set<String> jarPackages) {
-        String best = null;
-        for (String jarPkg : jarPackages) {
-            if (importPackage.equals(jarPkg) || importPackage.startsWith(jarPkg + ".")) {
-                if (best == null || jarPkg.length() > best.length()) {
-                    best = jarPkg;
-                }
+    /**
+     * Match an import / FQCN against JAR classes.
+     *
+     * <ul>
+     *   <li>Exact class: {@code com.foo.Bar}</li>
+     *   <li>Static member: {@code com.foo.Bar.method} → {@code com.foo.Bar}</li>
+     *   <li>Static class wildcard: {@code com.foo.Bar.*} → {@code com.foo.Bar}</li>
+     *   <li>Package wildcard: {@code com.foo.*} → {@code com.foo.*}</li>
+     * </ul>
+     */
+    static String matchingJarClass(String imported, Set<String> jarClasses, Set<String> jarPackages) {
+        if (imported.endsWith(".*")) {
+            String prefix = imported.substring(0, imported.length() - 2);
+            if (jarClasses.contains(prefix)) {
+                return prefix;
+            }
+            if (jarPackages.contains(prefix)) {
+                return imported;
+            }
+            return null;
+        }
+        if (jarClasses.contains(imported)) {
+            return imported;
+        }
+        int dot = imported.lastIndexOf('.');
+        if (dot > 0) {
+            String parent = imported.substring(0, dot);
+            if (jarClasses.contains(parent)) {
+                return parent;
             }
         }
-        return best;
+        return null;
     }
 
     public static boolean packageMatches(String importPackage, String jarPackage) {

@@ -12,23 +12,23 @@ public final class UsageAnalyzer {
     public static final class JarUsage {
         private final Path jar;
         private final boolean used;
-        private final Set<String> packages;
-        private final List<String> matchedPackages;
+        private final Set<String> classes;
+        private final List<String> matchedClasses;
         private final List<String> exampleFiles;
         private final String error;
 
         public JarUsage(
                 Path jar,
                 boolean used,
-                Set<String> packages,
-                List<String> matchedPackages,
+                Set<String> classes,
+                List<String> matchedClasses,
                 List<String> exampleFiles,
                 String error
         ) {
             this.jar = jar;
             this.used = used;
-            this.packages = packages;
-            this.matchedPackages = matchedPackages;
+            this.classes = classes;
+            this.matchedClasses = matchedClasses;
             this.exampleFiles = exampleFiles;
             this.error = error;
         }
@@ -41,12 +41,12 @@ public final class UsageAnalyzer {
             return used;
         }
 
-        public Set<String> packages() {
-            return packages;
+        public Set<String> classes() {
+            return classes;
         }
 
-        public List<String> matchedPackages() {
-            return matchedPackages;
+        public List<String> matchedClasses() {
+            return matchedClasses;
         }
 
         public List<String> exampleFiles() {
@@ -105,19 +105,19 @@ public final class UsageAnalyzer {
         List<JarUsage> errors = new ArrayList<>();
 
         for (Path jar : jars) {
-            Set<String> packages;
+            Set<String> classes;
             try {
-                packages = PackageExtractor.extractPackages(jar);
+                classes = PackageExtractor.extractClasses(jar);
             } catch (IOException e) {
                 errors.add(new JarUsage(jar, false, Set.of(), List.of(), List.of(), e.getMessage()));
                 continue;
             }
-            ImportIndex.MatchResult match = importIndex.hitsForJarPackages(packages, exampleLimit);
+            ImportIndex.MatchResult match = importIndex.hitsForJarClasses(classes, exampleLimit);
             JarUsage entry = new JarUsage(
                     jar,
-                    !match.matchedPackages().isEmpty(),
-                    packages,
-                    match.matchedPackages(),
+                    !match.matchedClasses().isEmpty(),
+                    classes,
+                    match.matchedClasses(),
                     match.files(),
                     null
             );

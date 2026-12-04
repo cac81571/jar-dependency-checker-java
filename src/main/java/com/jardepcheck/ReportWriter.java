@@ -58,8 +58,8 @@ public final class ReportWriter {
             Map<String, Object> obj = new LinkedHashMap<>();
             obj.put("jar", rel(u.jar(), projectRoot));
             obj.put("used", u.used());
-            obj.put("package_count", u.packages().size());
-            obj.put("matched_packages", u.matchedPackages());
+            obj.put("class_count", u.classes().size());
+            obj.put("matched_classes", u.matchedClasses());
             List<String> files = new ArrayList<>();
             for (String f : u.exampleFiles()) {
                 files.add(fileRel(f, projectRoot));
@@ -74,7 +74,7 @@ public final class ReportWriter {
     }
 
     private static void writeTsv(AnalysisResult result, Path projectRoot, PrintStream out, String rows) {
-        out.println("jar_file\tjar_dir\tstatus\tmatched_packages\tfiles\terror");
+        out.println("jar_file\tjar_dir\tstatus\tmatched_classes\tfiles\terror");
         writeTsvGroup("used", result.used(), projectRoot, out, rows);
         writeTsvGroup("unused", result.unused(), projectRoot, out, rows);
         writeTsvGroup("error", result.errors(), projectRoot, out, rows);
@@ -89,7 +89,7 @@ public final class ReportWriter {
     ) {
         for (JarUsage u : entries) {
             String[] parts = jarFileAndDir(u.jar(), projectRoot);
-            String packages = String.join(",", u.matchedPackages());
+            String classes = String.join(",", u.matchedClasses());
             String err = u.error() == null ? "" : u.error();
             List<String> files = new ArrayList<>();
             for (String f : u.exampleFiles()) {
@@ -97,17 +97,17 @@ public final class ReportWriter {
             }
             if ("jar".equals(rows)) {
                 out.printf("%s\t%s\t%s\t%s\t%s\t%s%n",
-                        parts[0], parts[1], status, packages, String.join(",", files), err);
+                        parts[0], parts[1], status, classes, String.join(",", files), err);
                 continue;
             }
             if (files.isEmpty()) {
                 out.printf("%s\t%s\t%s\t%s\t%s\t%s%n",
-                        parts[0], parts[1], status, packages, "", err);
+                        parts[0], parts[1], status, classes, "", err);
                 continue;
             }
             for (String filePath : files) {
                 out.printf("%s\t%s\t%s\t%s\t%s\t%s%n",
-                        parts[0], parts[1], status, packages, filePath, err);
+                        parts[0], parts[1], status, classes, filePath, err);
             }
         }
     }
@@ -132,13 +132,13 @@ public final class ReportWriter {
             out.println("=== USED ===");
             for (JarUsage u : result.used()) {
                 out.println("  " + rel(u.jar(), projectRoot));
-                if (!u.matchedPackages().isEmpty()) {
-                    List<String> pkgs = u.matchedPackages();
-                    String shown = String.join(", ", pkgs.subList(0, Math.min(8, pkgs.size())));
-                    if (pkgs.size() > 8) {
+                if (!u.matchedClasses().isEmpty()) {
+                    List<String> classes = u.matchedClasses();
+                    String shown = String.join(", ", classes.subList(0, Math.min(8, classes.size())));
+                    if (classes.size() > 8) {
                         shown += ", ...";
                     }
-                    out.println("    packages: " + shown);
+                    out.println("    classes: " + shown);
                 }
                 for (String f : u.exampleFiles()) {
                     out.println("    import in: " + fileRel(f, projectRoot));

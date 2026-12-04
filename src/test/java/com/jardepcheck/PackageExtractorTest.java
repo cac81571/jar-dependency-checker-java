@@ -11,6 +11,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PackageExtractorTest {
@@ -19,7 +20,7 @@ class PackageExtractorTest {
     Path temp;
 
     @Test
-    void extractsPackagesAndSkipsInnerClasses() throws IOException {
+    void extractsClassesAndSkipsInnerClasses() throws IOException {
         Path jar = temp.resolve("sample.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
             out.putNextEntry(new JarEntry("com/example/Api.class"));
@@ -28,11 +29,28 @@ class PackageExtractorTest {
             out.closeEntry();
             out.putNextEntry(new JarEntry("com/example/util/Helper.class"));
             out.closeEntry();
+            out.putNextEntry(new JarEntry("com/example/package-info.class"));
+            out.closeEntry();
             out.putNextEntry(new JarEntry("META-INF/MANIFEST.MF"));
             out.closeEntry();
         }
-        Set<String> packages = PackageExtractor.extractPackages(jar);
-        assertEquals(Set.of("com.example", "com.example.util"), packages);
+        Set<String> classes = PackageExtractor.extractClasses(jar);
+        assertEquals(Set.of("com.example.Api", "com.example.util.Helper"), classes);
+        assertEquals(Set.of("com.example", "com.example.util"), PackageExtractor.extractPackages(jar));
+    }
+
+    @Test
+    void matchingJarClassExactStaticAndWildcard() {
+        Set<String> classes = Set.of("com.acme.Client", "org.junit.Assert");
+        Set<String> packages = Set.of("com.acme", "org.junit");
+        assertEquals("com.acme.Client", ImportIndex.matchingJarClass("com.acme.Client", classes, packages));
+        assertEquals(
+                "org.junit.Assert",
+                ImportIndex.matchingJarClass("org.junit.Assert.assertEquals", classes, packages)
+        );
+        assertEquals("org.junit.Assert", ImportIndex.matchingJarClass("org.junit.Assert.*", classes, packages));
+        assertEquals("com.acme.*", ImportIndex.matchingJarClass("com.acme.*", classes, packages));
+        assertNull(ImportIndex.matchingJarClass("com.other.Missing", classes, packages));
     }
 
     @Test
