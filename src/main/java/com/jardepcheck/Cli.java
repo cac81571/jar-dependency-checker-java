@@ -19,7 +19,7 @@ import java.util.concurrent.Callable;
         mixinStandardHelpOptions = true,
         version = "0.1.0",
         description = "Collect JARs under an Ant Java project and report which are "
-                + "directly referenced by application source imports (via ripgrep)."
+                + "directly referenced by .java imports or .xml FQCN-like names (via ripgrep)."
 )
 public final class Cli implements Callable<Integer> {
 
@@ -29,7 +29,7 @@ public final class Cli implements Callable<Integer> {
     @Option(names = "--config", description = "Path to .jar-dep-ignore (default: <project-root>/.jar-dep-ignore)")
     private Path config;
 
-    @Option(names = "--src", description = "Source root to search for .java imports (default: project root)")
+    @Option(names = "--src", description = "Source root to search for .java imports and .xml FQCNs (default: project root)")
     private Path src;
 
     @Option(

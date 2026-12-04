@@ -14,12 +14,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** Build an index of Java import statements via ripgrep. */
+/** Build an index of Java imports and XML FQCN-like references via ripgrep. */
 public final class ImportIndex {
 
     private static final Pattern IMPORT_RE = Pattern.compile(
             "^\\s*import\\s+(?:static\\s+)?(?<name>[a-zA-Z_][\\w.]*(?:\\.\\*)?)\\s*;"
     );
+    private static final Pattern FQCN_RE = Pattern.compile(
+            "\\b(?<name>[a-z][\\w]*(?:\\.[A-Za-z_][\\w]*){2,})\\b"
+    );
+    private static final String RG_XML_FQCN = "[a-z][\\w]*(\\.[A-Za-z_][\\w]*){2,}";
     private static final Pattern RG_LINE = Pattern.compile("^(.*):(\\d+):(.*)$");
 
     public record ImportHit(Path file, String imported, String packageName) {
@@ -79,8 +83,20 @@ public final class ImportIndex {
         Path src = srcRoot.toAbsolutePath().normalize();
         Path root = projectRoot.toAbsolutePath().normalize();
 
-        ProcessBuilder pb = new ProcessBuilder(
-                rg,
+        ImportIndex index = new ImportIndex();
+        collectJavaImports(index, rg, src, root, ignore);
+        collectXmlFqcns(index, rg, src, root, ignore);
+        return index;
+    }
+
+    private static void collectJavaImports(
+            ImportIndex index,
+            String rg,
+            Path src,
+            Path root,
+            IgnoreRules ignore
+    ) throws IOException, InterruptedException {
+        String stdout = runRg(rg, List.of(
                 "--no-heading",
                 "-N",
                 "--line-number",
@@ -89,7 +105,114 @@ public final class ImportIndex {
                 "-e",
                 "^\\s*import\\s+",
                 src.toString()
-        );
+        ));
+        if (stdout.isBlank()) {
+            return;
+        }
+        for (String line : stdout.split("\\R")) {
+            ParsedRg parsed = parseRgLine(line, src);
+            if (parsed == null) {
+                continue;
+            }
+            if (ignore.isIgnored(relativePath(parsed.file(), root))) {
+                continue;
+            }
+            Matcher match = IMPORT_RE.matcher(parsed.content());
+            if (!match.find()) {
+                continue;
+            }
+            String imported = match.group("name");
+            String packageName = packageOfImport(imported);
+            if (packageName.isEmpty()) {
+                continue;
+            }
+            index.hits.add(new ImportHit(parsed.file(), imported, packageName));
+        }
+    }
+
+    private static void collectXmlFqcns(
+            ImportIndex index,
+            String rg,
+            Path src,
+            Path root,
+            IgnoreRules ignore
+    ) throws IOException, InterruptedException {
+        String stdout = runRg(rg, List.of(
+                "--no-heading",
+                "-N",
+                "--line-number",
+                "-g",
+                "*.xml",
+                "-e",
+                RG_XML_FQCN,
+                src.toString()
+        ));
+        if (stdout.isBlank()) {
+            return;
+        }
+        for (String line : stdout.split("\\R")) {
+            ParsedRg parsed = parseRgLine(line, src);
+            if (parsed == null) {
+                continue;
+            }
+            if (ignore.isIgnored(relativePath(parsed.file(), root))) {
+                continue;
+            }
+            for (String fqcn : extractXmlFqcns(parsed.content())) {
+                String packageName = packageOfImport(fqcn);
+                if (packageName.isEmpty()) {
+                    continue;
+                }
+                index.hits.add(new ImportHit(parsed.file(), fqcn, packageName));
+            }
+        }
+    }
+
+    /** Extract FQCN-like names from an XML line, skipping URL/URI noise. */
+    static List<String> extractXmlFqcns(String content) {
+        List<String> found = new ArrayList<>();
+        Matcher matcher = FQCN_RE.matcher(content);
+        while (matcher.find()) {
+            String name = matcher.group("name");
+            if (name.contains("/")) {
+                continue;
+            }
+            int start = matcher.start("name");
+            String before = content.substring(0, start);
+            if (before.endsWith("://") || before.endsWith("/")) {
+                continue;
+            }
+            if (looksLikeUriHost(name)) {
+                continue;
+            }
+            found.add(name);
+        }
+        return found;
+    }
+
+    private static boolean looksLikeUriHost(String name) {
+        String[] parts = name.split("\\.");
+        if (parts.length == 0) {
+            return true;
+        }
+        String last = parts[parts.length - 1];
+        if (!last.isEmpty() && Character.isUpperCase(last.charAt(0))) {
+            return false;
+        }
+        for (String part : parts) {
+            if (!part.isEmpty() && !Character.isLowerCase(part.charAt(0))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String runRg(String rg, List<String> args)
+            throws IOException, InterruptedException {
+        List<String> cmd = new ArrayList<>();
+        cmd.add(rg);
+        cmd.addAll(args);
+        ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.redirectErrorStream(false);
         Process process = pb.start();
 
@@ -108,39 +231,17 @@ public final class ImportIndex {
             String err = stderr.isBlank() ? ("exit code " + code) : stderr.trim();
             throw new IllegalStateException("ripgrep failed: " + err);
         }
+        return stdout;
+    }
 
-        ImportIndex index = new ImportIndex();
-        if (stdout.isBlank()) {
-            return index;
+    private static String relativePath(Path file, Path root) {
+        try {
+            return root.relativize(file.toAbsolutePath().normalize())
+                    .toString()
+                    .replace('\\', '/');
+        } catch (IllegalArgumentException e) {
+            return file.toString().replace('\\', '/');
         }
-        for (String line : stdout.split("\\R")) {
-            ParsedRg parsed = parseRgLine(line, src);
-            if (parsed == null) {
-                continue;
-            }
-            String rel;
-            try {
-                rel = root.relativize(parsed.file().toAbsolutePath().normalize())
-                        .toString()
-                        .replace('\\', '/');
-            } catch (IllegalArgumentException e) {
-                rel = parsed.file().toString().replace('\\', '/');
-            }
-            if (ignore.isIgnored(rel)) {
-                continue;
-            }
-            Matcher match = IMPORT_RE.matcher(parsed.content());
-            if (!match.find()) {
-                continue;
-            }
-            String imported = match.group("name");
-            String packageName = packageOfImport(imported);
-            if (packageName.isEmpty()) {
-                continue;
-            }
-            index.hits.add(new ImportHit(parsed.file(), imported, packageName));
-        }
-        return index;
     }
 
     static String packageOfImport(String imported) {
@@ -200,9 +301,7 @@ public final class ImportIndex {
                     || (isWindows() && java.nio.file.Files.isRegularFile(candidate))) {
                 return candidate.toString();
             }
-            // also accept bare "rg" on PATH via ProcessBuilder search: return "rg"
         }
-        // Fallback: let the OS resolve "rg"
         try {
             ProcessBuilder pb = new ProcessBuilder(isWindows() ? "where" : "which", "rg");
             pb.redirectErrorStream(true);
